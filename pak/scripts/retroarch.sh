@@ -12,15 +12,21 @@
 # sends it.
 #
 # Yabadabadoo's SH-2 recompiler only exists for 32-bit ARM, so the core runs in
-# a 32-bit RetroArch. The MLP1 rootfs has no 32-bit userland: the dynamic
-# loader and every library RetroArch and the core load ship in runtime/lib, and
-# nothing from the 64-bit system is mixed in. This wrapper only has to start
-# that loader with the 32-bit side of the environment.
+# a 32-bit RetroArch. Stock LoongOS has no 32-bit userland, so the dynamic
+# loader and every library RetroArch and the core load (with g13p0 Mali) ship
+# in runtime/lib. Leaf on xylem ships a 32-bit runtime in /usr/lib32 (with
+# g29p1 Mali and PulseAudio at /run/pulse/native) and a matching kernel Mali
+# driver, so on xylem the wrapper hands off to /lib/ld-linux-armhf.so.3 without
+# mixing in runtime/lib; on stock LoongOS it falls back to runtime/lib.
 set -u
 
 PAK="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 LOADER="$PAK/runtime/lib/ld-linux-armhf.so.3"
 RETROARCH="$PAK/bin/retroarch"
+OS_ROOT="${YABADABADOO_OS_ROOT:-}"
+SYS_LOADER="$OS_ROOT/lib/ld-linux-armhf.so.3"
+SYS_MALI="$OS_ROOT/usr/lib32/libmali.so.1"
+SYS_EGL="$OS_ROOT/usr/lib32/libEGL.so.1"
 
 # --- one-time move of 0.2 settings -------------------------------------------
 # 0.2 ran its own RetroArch with its own state under
@@ -76,20 +82,46 @@ migrate_core_config
 
 # --- the 32-bit side of the environment --------------------------------------
 # Leaf's library path and preloads are 64-bit and cannot be loaded here; the
-# bundled loader gets its own --library-path below.
-unset LD_LIBRARY_PATH LD_PRELOAD
+# chosen 32-bit loader resolves its own libraries below.
+unset LD_LIBRARY_PATH LD_PRELOAD YABADABADOO_OS_ROOT
 # Weston owns the panel transform on MLP1, so RetroArch is a plain fullscreen
-# Wayland client of the vendor EGL/GLES libraries shipped in runtime/lib.
+# Wayland client of the vendor EGL/GLES libraries.
 export SDL_VIDEODRIVER=wayland
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run}"
+if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+    if [ -d "$OS_ROOT/run/xylem/xdg" ]; then
+        XDG_RUNTIME_DIR="$OS_ROOT/run/xylem/xdg"
+    elif [ -d "$OS_ROOT/run/gg/xdg" ]; then
+        XDG_RUNTIME_DIR="$OS_ROOT/run/gg/xdg"
+    else
+        XDG_RUNTIME_DIR=/run
+    fi
+fi
+export XDG_RUNTIME_DIR
 export SDL_VIDEO_EGL_DRIVER=libEGL.so.1
 export SDL_VIDEO_GL_DRIVER=libGLESv2.so.2
 # Jawaka's controller roster contract: SDL reads the frozen device list. Leaf
 # sets this itself; the default only matters for a launch outside Leaf.
 export SDL_JOYSTICK_DISABLE_UDEV="${SDL_JOYSTICK_DISABLE_UDEV:-1}"
 # The 32-bit libpulse talks to Leaf's PulseAudio server and never starts one.
-export PULSE_SERVER="${PULSE_SERVER:-unix:/tmp/pulse-socket}"
+if [ -z "${PULSE_SERVER:-}" ]; then
+    if [ -S "$OS_ROOT/run/pulse/native" ]; then
+        PULSE_SERVER="unix:$OS_ROOT/run/pulse/native"
+    else
+        PULSE_SERVER="unix:/tmp/pulse-socket"
+    fi
+fi
+export PULSE_SERVER
 export PULSE_CLIENTCONFIG="$PAK/defaults/pulse-client.conf"
+
+if [ -x "$SYS_LOADER" ] && [ -e "$SYS_MALI" ] && [ -e "$SYS_EGL" ]; then
+    if [ ! -f "$RETROARCH" ]; then
+        echo "yabadabadoo: RetroArch is missing from $PAK; reinstall the pak" >&2
+        exit 127
+    fi
+    # Never pass runtime/lib here: xylem's loader already trusts /usr/lib32, and
+    # --library-path would override libEGL.so.1's RUNPATH and load the g13p0 hook.
+    exec "$SYS_LOADER" --argv0 retroarch "$RETROARCH" "$@"
+fi
 
 if [ ! -x "$LOADER" ] || [ ! -f "$RETROARCH" ]; then
     echo "yabadabadoo: the 32-bit loader or RetroArch is missing from $PAK; reinstall the pak" >&2

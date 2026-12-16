@@ -69,4 +69,48 @@ for patch in "$REPO_ROOT"/patches/retroarch/pak/*.patch; do
     [ -e "$patch" ] && apply_patch retroarch "$patch"
 done
 
+verify_pinned_file() { # verify_pinned_file PATH SIZE SHA256
+    python3 -I - "$1" "$2" "$3" <<'PY'
+import hashlib, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+if not p.is_file():
+    sys.exit(1)
+want_size = int(sys.argv[2])
+want_sha = sys.argv[3]
+if p.stat().st_size != want_size:
+    sys.exit(1)
+got_sha = hashlib.sha256(p.read_bytes()).hexdigest()
+if got_sha != want_sha:
+    sys.exit(1)
+PY
+}
+
+fetch_mali_file() { # fetch_mali_file LOCK_KEY DEST
+    local key="$1" dest="$2"
+    local url size sha
+    url="$(lock_get mali "$key" url)"
+    size="$(lock_get mali "$key" size)"
+    sha="$(lock_get mali "$key" sha256)"
+
+    mkdir -p "$(dirname "$dest")"
+    if verify_pinned_file "$dest" "$size" "$sha"; then
+        return 0
+    fi
+    echo "=== Fetching mali $key"
+    rm -f "$dest.tmp"
+    curl -fsSL "$url" -o "$dest.tmp"
+    if ! verify_pinned_file "$dest.tmp" "$size" "$sha"; then
+        rm -f "$dest.tmp"
+        echo "mali $key size or sha256 mismatch (expected $size bytes, $sha)" >&2
+        exit 1
+    fi
+    mv -f "$dest.tmp" "$dest"
+}
+
+fetch_mali_file blob "$WORKDIR/src/mali-blob/libmali.so.1"
+fetch_mali_file hook "$WORKDIR/src/mali-hook/hook/hook.c"
+fetch_mali_file gbm_header "$WORKDIR/src/mali-hook/include/gbm.h"
+fetch_mali_file copyright "$WORKDIR/src/mali-hook/copyright"
+
 echo "Sources ready in $WORKDIR/src"
