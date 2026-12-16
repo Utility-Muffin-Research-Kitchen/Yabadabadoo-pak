@@ -64,14 +64,15 @@ dist-pakrat: package
 	cd "$(DIST)" && shasum -a 256 "$(notdir $(ARTIFACT))" 2>/dev/null || sha256sum "$(notdir $(ARTIFACT))"
 
 # GPL corresponding source: this repository (build scripts and patches) and
-# the patched Yabadabadoo and RetroArch trees exactly as they were built.
+# the patched Yabadabadoo, RetroArch and Mali hook trees exactly as they were built.
 dist-source: fetch
 	mkdir -p "$(DIST)"
 	python3 -I scripts/make-archive.py tar --epoch "$(SOURCE_EPOCH)" \
 		--out "$(SOURCE_ARCHIVE)" \
 		--member yabadabadoo-pak-source/yabadabadoo-pak="$(REPO_ROOT)" \
 		--member yabadabadoo-pak-source/yabadabadoo="$(WORKDIR)/src/yabadabadoo" \
-		--member yabadabadoo-pak-source/retroarch="$(WORKDIR)/src/retroarch"
+		--member yabadabadoo-pak-source/retroarch="$(WORKDIR)/src/retroarch" \
+		--member yabadabadoo-pak-source/mali-hook="$(WORKDIR)/src/mali-hook"
 	cd "$(DIST)" && shasum -a 256 "$(notdir $(SOURCE_ARCHIVE))" 2>/dev/null || sha256sum "$(notdir $(SOURCE_ARCHIVE))"
 
 $(CONTRACT_DIR):

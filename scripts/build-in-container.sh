@@ -40,6 +40,7 @@ apt-get install -y -qq --no-install-recommends \
     ca-certificates curl git make python3 pkg-config crossbuild-essential-armhf \
     libsdl2-dev:armhf libpulse-dev:armhf libasound2-dev:armhf \
     libfreetype-dev:armhf zlib1g-dev:armhf libegl-dev:armhf libgles-dev:armhf \
+    libdrm-dev:armhf \
     >/dev/null
 
 rm -rf "$WORK" "$PACKAGE"
@@ -90,34 +91,76 @@ RETROARCH="$WORK/retroarch/retroarch"
 arm-linux-gnueabihf-strip "$RETROARCH"
 embeds "$RETROARCH" "$RETROARCH_GIT"
 
-echo "=== Fetching the pinned Rockchip Mali armhf userspace"
+echo "=== Building the Rockchip Mali armhf hook and wrappers"
 MALI_WORK="$WORK/mali"
-MALI_DEB="$MALI_WORK/mali.deb"
-mkdir -p "$MALI_WORK/root" "$MALI_WORK/lib"
-curl -fsSL "$(lock_get mali deb_url)" -o "$MALI_DEB"
-check() { # check WHAT FILE SHA256
-    local got
-    got="$(sha256sum "$2" | cut -d' ' -f1)"
-    if [ "$got" != "$3" ]; then
-        echo "$1 sha256 mismatch: $got != $3" >&2
+mkdir -p "$MALI_WORK/lib"
+check_file() { # check_file WHAT FILE SIZE SHA256
+    local got_size got_sha
+    got_size="$(wc -c <"$2")"
+    if [ "$got_size" -ne "$3" ]; then
+        echo "$1 size mismatch: $got_size != $3" >&2
+        exit 1
+    fi
+    got_sha="$(sha256sum "$2" | cut -d' ' -f1)"
+    if [ "$got_sha" != "$4" ]; then
+        echo "$1 sha256 mismatch: $got_sha != $4" >&2
         exit 1
     fi
 }
-check "Mali deb" "$MALI_DEB" "$(lock_get mali deb_sha256)"
-[ "$(wc -c <"$MALI_DEB")" -eq "$(lock_get mali deb_size)" ] || { echo "Mali deb size mismatch" >&2; exit 1; }
-dpkg-deb -x "$MALI_DEB" "$MALI_WORK/root"
-MALI_LIB="$MALI_WORK/root/usr/lib/arm-linux-gnueabihf"
-MALI_COPYRIGHT="$MALI_WORK/root/usr/share/doc/$(lock_get mali package)/copyright"
-check "Mali blob" "$MALI_LIB/libmali.so.1.9.0" "$(lock_get mali blob_sha256)"
-check "Mali hook" "$MALI_LIB/libmali-hook.so.1.9.0" "$(lock_get mali hook_sha256)"
-check "Mali copyright" "$MALI_COPYRIGHT" "$(lock_get mali copyright_sha256)"
-# The vendor EGL/GLES/GBM/wayland-egl libraries load libmali.so.1; the deb
-# ships them as symlinks, which FAT32 cannot hold, so they become copies.
-cp "$MALI_LIB/libmali.so.1.9.0" "$MALI_WORK/lib/libmali.so.1"
-cp "$MALI_LIB/libmali-hook.so.1.9.0" "$MALI_WORK/lib/libmali-hook.so.1"
-for lib in libEGL.so.1 libGLESv1_CM.so.1 libGLESv2.so.2 libgbm.so.1 libwayland-egl.so.1; do
-    cp -L "$MALI_LIB/mali/$lib" "$MALI_WORK/lib/$lib"
+check_file "Mali blob" "$SRC/mali-blob/libmali.so.1" "$(lock_get mali blob size)" "$(lock_get mali blob sha256)"
+check_file "Mali hook" "$SRC/mali-hook/hook/hook.c" "$(lock_get mali hook size)" "$(lock_get mali hook sha256)"
+check_file "Mali gbm.h" "$SRC/mali-hook/include/gbm.h" "$(lock_get mali gbm_header size)" "$(lock_get mali gbm_header sha256)"
+check_file "Mali copyright" "$SRC/mali-hook/copyright" "$(lock_get mali copyright size)" "$(lock_get mali copyright sha256)"
+
+install -m 0755 "$SRC/mali-blob/libmali.so.1" "$MALI_WORK/lib/libmali.so.1"
+# Upstream's prebuilt armhf blob carries a patchelf-injected dummy SHT_NOTE
+# overlapping PT_NOTE at 0x0667a000; Debian's dh_strip flags drop it and
+# re-point PT_NOTE at .note.gnu.build-id so Mali's shader-cache build-ID
+# walk does not fault on frame 1.
+arm-linux-gnueabihf-strip --remove-section=.comment --remove-section=.note \
+    --strip-unneeded "$MALI_WORK/lib/libmali.so.1"
+ln -sf libmali.so.1 "$MALI_WORK/lib/libmali.so"
+MALI_COPYRIGHT="$SRC/mali-hook/copyright"
+
+mali_has_sym() {
+    arm-linux-gnueabihf-readelf --dyn-syms -W "$MALI_WORK/lib/libmali.so.1" |
+        awk -v f="$1" '$7 != "UND" && $8 == f { ok = 1 } END { exit !ok }'
+}
+mali_hook_flags=""
+for fn in \
+    gbm_bo_map gbm_bo_unmap gbm_bo_get_offset gbm_bo_get_plane_count \
+    gbm_device_get_format_modifier_plane_count gbm_bo_get_handle_for_plane \
+    gbm_bo_get_stride_for_plane gbm_bo_get_fd_for_plane gbm_bo_get_modifier \
+    gbm_bo_create_with_modifiers gbm_bo_create_with_modifiers2 \
+    gbm_surface_create_with_modifiers gbm_surface_create_with_modifiers2 \
+    gbm_bo_get_bpp gbm_format_get_name; do
+    if mali_has_sym "$fn"; then
+        mali_hook_flags="$mali_hook_flags -DHAS_$fn"
+    fi
 done
+if mali_has_sym wl_egl_window_create; then
+    mali_hook_flags="$mali_hook_flags -DHAS_WAYLAND"
+fi
+
+MALI_CFLAGS="-O2 -march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard -D_GNU_SOURCE -ffile-prefix-map=$WORK=."
+arm-linux-gnueabihf-gcc $MALI_CFLAGS -fPIC -shared \
+    -o "$MALI_WORK/lib/libmali-hook.so.1" "$SRC/mali-hook/hook/hook.c" \
+    -DLIBMALI_SO='"libmali.so.1"' -DHAS_GBM -DHAS_EGL -DEGL_NO_X11 $mali_hook_flags \
+    -I"$SRC/mali-hook/include" -I/usr/include/libdrm \
+    -Wl,--enable-new-dtags -Wl,-rpath,'$ORIGIN' -Wl,-soname,libmali-hook.so.1 \
+    -L"$MALI_WORK/lib" -Wl,--no-as-needed -lmali -Wl,--as-needed -ldrm -ldl -lpthread
+arm-linux-gnueabihf-strip --strip-unneeded "$MALI_WORK/lib/libmali-hook.so.1"
+ln -sf libmali-hook.so.1 "$MALI_WORK/lib/libmali-hook.so"
+
+: >"$MALI_WORK/wrapper.c"
+for lib in libEGL.so.1 libGLESv1_CM.so.1 libGLESv2.so.2 libgbm.so.1 libwayland-egl.so.1; do
+    arm-linux-gnueabihf-gcc $MALI_CFLAGS -fPIC -shared \
+        -o "$MALI_WORK/lib/$lib" "$MALI_WORK/wrapper.c" \
+        -Wl,--enable-new-dtags -Wl,-rpath,'$ORIGIN' -Wl,-soname,"$lib" \
+        -L"$MALI_WORK/lib" -Wl,--no-as-needed -lmali-hook -lmali -Wl,--as-needed
+    arm-linux-gnueabihf-strip --strip-unneeded "$MALI_WORK/lib/$lib"
+done
+rm -f "$MALI_WORK/lib/libmali.so" "$MALI_WORK/lib/libmali-hook.so"
 
 echo "=== Assembling $PAK_NAME"
 cp -a "$REPO/pak/." "$PACKAGE/"
@@ -133,7 +176,7 @@ install -m 0644 "$WORK/yabadabadoo/packaging/onion/RetroArch/.retroarch/cores/ya
 python3 -I "$REPO/scripts/collect-runtime.py" \
     --mali-dir "$MALI_WORK/lib" \
     --mali-package "$(lock_get mali package):armhf" \
-    --mali-version "$(lock_get mali release_tag) ($(lock_get mali driver_release))" \
+    --mali-version "$(lock_get mali tag) ($(lock_get mali driver_release))" \
     --out-lib "$PACKAGE/runtime/lib" \
     --out-licenses "$PACKAGE/licenses" \
     --manifest "$PACKAGE/licenses/runtime-manifest.json" \
@@ -160,6 +203,7 @@ record = {
     "pak_version": json.load(open(pak / "pak.json"))["pak_version"],
     "yabadabadoo": {k: lock["yabadabadoo"][k] for k in ("repo", "tag", "commit")},
     "retroarch": {k: lock["retroarch"][k] for k in ("repo", "tag", "commit")},
+    "mali": {k: lock["mali"][k] for k in ("repo", "tag", "commit", "driver_release")},
     "patches": {
         "yabadabadoo": local_patches("yabadabadoo"),
         # In apply order: Leaf's set from retroarch-builds, then the pak's own.
@@ -181,7 +225,8 @@ record = {
 PY
 
 if [ -n "${HOST_UID:-}" ]; then
-    chown -R "$HOST_UID:${HOST_GID:-$HOST_UID}" "$OUT"
+    chown "$HOST_UID:${HOST_GID:-$HOST_UID}" "$OUT" "$OUT/package"
+    chown -R "$HOST_UID:${HOST_GID:-$HOST_UID}" "$PACKAGE"
 fi
 du -sh "$PACKAGE"
 echo "Package ready: $PACKAGE"

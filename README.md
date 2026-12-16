@@ -97,6 +97,11 @@ because it is driven by the same Leaf code with the same controls:
 Saves and states are separate from YabaSanshiro's, so switching cores doesn't
 carry progress across.
 
+### Coming from 0.4.0
+
+0.4.1 adds support for running Yabadabadoo on Leaf for xylem. Your in-game
+saves, save states and settings carry over unchanged.
+
 ### Coming from 0.3.1
 
 0.4.0 moves Yabadabadoo from upstream `v0.3` to `v0.4`. Your in-game saves,
@@ -147,10 +152,13 @@ the old folder is left alone: it's safe to delete once you're happy. 0.2's own
 ## How it's put together
 
 Yabadabadoo's SH-2 recompiler, which most of its speed comes from, exists only
-for 32-bit ARM. The MLP1's kernel runs 32-bit ARM programs, but Leaf's
-RetroArch and the rest of the system are 64-bit, and the rootfs has no 32-bit
-libraries. So the pak brings its own 32-bit world, and its own RetroArch that
-Leaf launches in place of the one it ships.
+for 32-bit ARM. The MLP1's kernel runs 32-bit ARM programs, while Leaf's
+RetroArch and the rest of the system are 64-bit. On stock LoongOS there are no
+32-bit system libraries, so the pak brings its own 32-bit loader, libraries and
+graphics driver, and its own 32-bit RetroArch that Leaf launches in place of the
+one it ships. On Leaf for xylem, the OS provides the 32-bit loader and
+`/usr/lib32` libraries (with the matching `g29p1` Mali driver), so the pak runs
+its 32-bit RetroArch against the OS's 32-bit runtime instead.
 
 Leaf starts that RetroArch exactly like its own: the same arguments, the same
 generated configuration and the same controls, and its in-game menu, game
@@ -169,14 +177,17 @@ commands, so it's built with the same patches as Leaf's own.
   RetroArch files saves and states under, and equals `config_folder` in
   `pak.json`.
 - `runtime/lib/`: the 32-bit dynamic loader and every library the two load,
-  from Debian bookworm armhf, plus the Rockchip Mali G52 32-bit driver.
+  from Debian bookworm armhf, plus the Rockchip Mali G52 `g13p0` 32-bit driver
+  for stock LoongOS.
 - `scripts/retroarch.sh`: the frontend Leaf launches. It passes Leaf's
-  arguments straight through and only sets up the 32-bit side: it drops Leaf's
-  64-bit library path and preloads, makes RetroArch a Wayland client of the
-  bundled graphics driver, points it at Leaf's audio server, and runs it
-  through the bundled loader. It writes no configuration of its own (Leaf
-  supplies the config and the controller profile), and it does the one-time
-  move of 0.2's settings described above.
+  arguments straight through, drops Leaf's 64-bit library path and preloads, and
+  chooses the matching 32-bit runtime: on stock LoongOS it runs RetroArch
+  through the bundled loader with `runtime/lib/` and `/tmp/pulse-socket`; on
+  Leaf for xylem it runs RetroArch through `/lib/ld-linux-armhf.so.3` against
+  `/usr/lib32` and `/run/pulse/native` without mixing in `runtime/lib/`. It
+  writes no configuration of its own (Leaf supplies the config and the
+  controller profile), and it does the one-time move of 0.2's settings
+  described above.
 
 Nothing depends on PortMaster or any other pak. There's no separate log file
 any more: RetroArch's output goes where it does for Leaf's own RetroArch.
