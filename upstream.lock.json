@@ -13,7 +13,7 @@
     "license": "GPL-3.0-or-later",
     "leaf_patches": {
       "repo": "https://github.com/Utility-Muffin-Research-Kitchen/retroarch-builds.git",
-      "commit": "a4c198d9a702e415a8c1f5773a9d5e1562a8f0ed",
+      "commit": "1a725930f1f1b7603134fa0e815caed05d49fe9a",
       "source": "patches/retroarch/leaf/SOURCE.json"
     }
   },

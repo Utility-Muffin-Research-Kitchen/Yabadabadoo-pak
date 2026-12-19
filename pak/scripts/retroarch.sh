@@ -20,7 +20,10 @@
 # mixing in runtime/lib; on stock LoongOS it falls back to runtime/lib.
 set -u
 
-PAK="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+# The pak has this script in scripts/. Leaf 1.0 ships the same files built in,
+# as emulators/yabadabadoo/, with this script beside bin/ and defaults/.
+PAK="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+[ -d "$PAK/defaults" ] || PAK="$(dirname -- "$PAK")"
 LOADER="$PAK/runtime/lib/ld-linux-armhf.so.3"
 RETROARCH="$PAK/bin/retroarch"
 OS_ROOT="${YABADABADOO_OS_ROOT:-}"
@@ -115,7 +118,7 @@ export PULSE_CLIENTCONFIG="$PAK/defaults/pulse-client.conf"
 
 if [ -x "$SYS_LOADER" ] && [ -e "$SYS_MALI" ] && [ -e "$SYS_EGL" ]; then
     if [ ! -f "$RETROARCH" ]; then
-        echo "yabadabadoo: RetroArch is missing from $PAK; reinstall the pak" >&2
+        echo "yabadabadoo: RetroArch is missing from $PAK; install it again" >&2
         exit 127
     fi
     # Never pass runtime/lib here: xylem's loader already trusts /usr/lib32, and
@@ -124,7 +127,7 @@ if [ -x "$SYS_LOADER" ] && [ -e "$SYS_MALI" ] && [ -e "$SYS_EGL" ]; then
 fi
 
 if [ ! -x "$LOADER" ] || [ ! -f "$RETROARCH" ]; then
-    echo "yabadabadoo: the 32-bit loader or RetroArch is missing from $PAK; reinstall the pak" >&2
+    echo "yabadabadoo: the 32-bit loader or RetroArch is missing from $PAK; install it again" >&2
     exit 127
 fi
 

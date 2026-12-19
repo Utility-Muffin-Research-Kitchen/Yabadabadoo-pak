@@ -2,12 +2,12 @@
   "schema": 1,
   "description": "Leaf's MLP1 RetroArch patch set, vendored so this pak builds from a clean clone. Apply in the listed order to RetroArch v1.22.2 before patches/retroarch/pak/. The file names carry the order; the originals are in retroarch-builds under source_path. scripts/check-patches.py (make check-patches) fetches that commit and fails on any drift.",
   "repo": "https://github.com/Utility-Muffin-Research-Kitchen/retroarch-builds.git",
-  "commit": "a4c198d9a702e415a8c1f5773a9d5e1562a8f0ed",
-  "commit_note": "retroarch-builds origin/main (PR #19). Leaf pins no retroarch-builds commit: it stages the MLP1 RetroArch from its sibling checkout and records patch hashes in the build manifest, so this is the checkout the shipped set was taken from.",
+  "commit": "1a725930f1f1b7603134fa0e815caed05d49fe9a",
+  "commit_note": "retroarch-builds origin/main (PR #25). Leaf pins no retroarch-builds commit: it stages the MLP1 RetroArch from its sibling checkout and records patch hashes in the build manifest, so this is the checkout the shipped set was taken from.",
   "patch_set_file": "config/mlp1-retroarch-patch-set.txt",
   "patch_set_file_repo": "https://github.com/Utility-Muffin-Research-Kitchen/Leaf.git",
-  "patch_set_file_commit": "7bc282c437734667f5ee434d5764cc71fe812cea",
-  "patch_set": "portrait-rotation,command-menu,jawaka-load-content,controller-bindings,record-scale-clamp,record-indicator,wayland-swap-interval",
+  "patch_set_file_commit": "464b9bebe919a7669672daeba60468ffc0b1d3fa",
+  "patch_set": "portrait-rotation,command-menu,jawaka-load-content,controller-bindings,record-scale-clamp,record-indicator,wayland-swap-interval,sdl-gl-attributes,hotkey-poll-block,get-status-system-id",
   "applies_to": {
     "retroarch": "v1.22.2",
     "commit": "69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576"
@@ -61,6 +61,27 @@
       "file": "07-wayland-swap-interval.patch",
       "source_path": "patches/mlp1/0007-wayland-swap-interval.patch",
       "sha256": "0e18137d6ea9552f6509148f7b870a39c722c87091a9027d11f5d2cf0f33e1ba"
+    },
+    {
+      "order": 8,
+      "name": "sdl-gl-attributes",
+      "file": "08-sdl-gl-attributes.patch",
+      "source_path": "patches/mlp1/0008-sdl-gl-apply-attributes-after-video-init.patch",
+      "sha256": "c6d166a6a3734ae1c69cd126c9aec5598b76a016e675d7e9ce87c72974efa482"
+    },
+    {
+      "order": 9,
+      "name": "hotkey-poll-block",
+      "file": "09-hotkey-poll-block.patch",
+      "source_path": "patches/mlp1/0009-hotkey-block-at-poll.patch",
+      "sha256": "5735ed7f763830a426dd1db6670341c8ee8eefc7876353101f5371814a371a5b"
+    },
+    {
+      "order": 10,
+      "name": "get-status-system-id",
+      "file": "10-get-status-system-id.patch",
+      "source_path": "patches/mlp1/0010-get-status-null-system-id.patch",
+      "sha256": "654a1892c1d138a96eb817ccf794e6e554d42da9c2599b6f52f151cb8be18007"
     }
   ],
   "dropped": []

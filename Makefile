@@ -7,6 +7,7 @@
 # bookworm image, and the results land in build/.
 #
 #   make package       build build/package/Yabadabadoo.pak
+#   make package-leaf  Leaf 1.0's built-in copy, output/xylem/yabadabadoo
 #   make dist-pakrat   the Pak Rat archive, build/dist/Yabadabadoo.mlp1.pak.zip
 #   make dist-source   the corresponding source, build/dist/yabadabadoo-pak-source.tar.gz
 #   make check         validate the manifest, the wrapper and the vendored patches
@@ -18,6 +19,7 @@ REPO_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BUILD := $(REPO_ROOT)/build
 WORKDIR := $(REPO_ROOT)/workdir
 PACKAGE := $(BUILD)/package/Yabadabadoo.pak
+LEAF_PAYLOAD := $(REPO_ROOT)/output/xylem/yabadabadoo
 DIST := $(BUILD)/dist
 ARTIFACT := $(DIST)/Yabadabadoo.mlp1.pak.zip
 SOURCE_ARCHIVE := $(DIST)/yabadabadoo-pak-source.tar.gz
@@ -40,7 +42,7 @@ CONTRACT_DIR ?= $(BUILD)/contract/$(CONTRACT_REF)
 # commit into a temporary directory.
 RETROARCH_BUILDS_DIR ?=
 
-.PHONY: all fetch package dist-pakrat dist-source validate test-wrapper check-patches vendored-patches check check-package clean distclean help
+.PHONY: all fetch package package-leaf dist-pakrat dist-source validate test-wrapper check-patches vendored-patches check check-package clean distclean help
 
 all: dist-pakrat
 
@@ -56,6 +58,11 @@ package: fetch
 		-e HOST_UID="$$(id -u)" -e HOST_GID="$$(id -g)" \
 		-v "$(REPO_ROOT)":/repo:ro -v "$(WORKDIR)/src":/src:ro -v "$(BUILD)":/out \
 		"$(IMAGE_REF)" bash /repo/scripts/build-in-container.sh
+
+# What Leaf 1.0 merges into .system/leaf/platforms/<board>/. One build serves
+# both boards. Xylem has the 32-bit libraries, so none ship with it.
+package-leaf: package
+	sh scripts/make-leaf-payload.sh "$(PACKAGE)" "$(LEAF_PAYLOAD)"
 
 dist-pakrat: package
 	mkdir -p "$(DIST)"
@@ -85,6 +92,7 @@ validate: $(CONTRACT_DIR)
 
 test-wrapper:
 	sh tests/test-retroarch-sh.sh
+	sh tests/test-leaf-payload.sh
 
 # Leaf's MLP1 RetroArch patches are vendored; this fails if any differs from
 # the original in retroarch-builds at the recorded commit.
@@ -102,7 +110,7 @@ check-package: $(CONTRACT_DIR)
 	python3 -I scripts/validate-pak.py --contract "$(CONTRACT_DIR)" --pak "$(PACKAGE)" --packaged
 
 clean:
-	rm -rf "$(BUILD)"
+	rm -rf "$(BUILD)" "$(REPO_ROOT)/output"
 
 distclean: clean
 	rm -rf "$(WORKDIR)"
