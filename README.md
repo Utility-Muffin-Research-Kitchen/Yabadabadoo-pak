@@ -169,7 +169,7 @@ core 0.2 used. For that to work, the RetroArch has to understand Leaf's
 commands, so it's built with the same patches as Leaf's own.
 
 - `bin/retroarch`: upstream RetroArch `v1.22.2` built for armhf (SDL2,
-  EGL/GLES on Wayland, PulseAudio), with Leaf's MLP1 patches and one more.
+  EGL/GLES on Wayland, PulseAudio), with Leaf's MLP1 patches.
 - `cores/yabadabadoo_libretro.so`: Yabadabadoo `v0.4` built for armhf with its
   recompiler.
 - `info/yabadabadoo_libretro.info`: the core's metadata, copied from
@@ -189,6 +189,11 @@ commands, so it's built with the same patches as Leaf's own.
   controller profile), and it does the one-time move of 0.2's settings
   described above.
 
+`make package-leaf` writes the same core and RetroArch the way Leaf 1.0 ships
+them built in, to `output/xylem/yabadabadoo/`: `cores/`, `info/` and
+`emulators/yabadabadoo/`, with the frontend script beside `bin/` and
+`defaults/`. It has no `runtime/` folder, because Leaf 1.0 only runs on xylem.
+
 Nothing depends on PortMaster or any other pak. There's no separate log file
 any more: RetroArch's output goes where it does for Leaf's own RetroArch.
 
@@ -198,7 +203,7 @@ RetroArch gets two sets, in this order.
 
 **Leaf's MLP1 set**, in `patches/retroarch/leaf/`, copied unchanged from
 [retroarch-builds](https://github.com/Utility-Muffin-Research-Kitchen/retroarch-builds)
-at commit `a4c198d` and applied in the order of Leaf's
+at commit `1a72593` and applied in the order of Leaf's
 `config/mlp1-retroarch-patch-set.txt`. Leaf pins no retroarch-builds commit (it
 builds from a checkout), so this is `main` at the time of writing. `SOURCE.json`
 there records each patch's original path, its order and its sha256, and
@@ -214,23 +219,16 @@ runs it too.
 | `05-record-scale-clamp` | clamp the recording scale to the core's real size |
 | `06-record-indicator` | draw a pulsing dot while recording |
 | `07-wayland-swap-interval` | honor swap intervals above 1 on SDL/Wayland |
+| `08-sdl-gl-attributes` | ask for the OpenGL ES version again after SDL's video starts; without it, Debian's SDL gives RetroArch an OpenGL ES 1.1 context |
+| `09-hotkey-poll-block` | keep the buttons of a Menu shortcut from reaching the game |
+| `10-get-status-system-id` | answer Leaf's status request for a core whose info file names no system |
 
-All seven apply, and compile, unchanged with this build's options. The
+All ten apply, and compile, unchanged with this build's options. The
 recording ones have nothing to act on without FFmpeg, but stay in so the source
 is Leaf's. None was dropped.
 
-**This pak's own**, in `patches/retroarch/pak/`:
-
-- `0001-sdl-gl-apply-attributes-after-video-init.patch`: RetroArch sets SDL's GL
-  context attributes before SDL's video subsystem starts, so SDL drops them.
-  Leaf's 64-bit SDL happens to default to GLES 2; Debian's defaults to desktop
-  GL, which Mali can't create, and RetroArch got an OpenGL ES 1.1 context. The
-  patch remembers the request in `bind_api` and applies it again after SDL
-  starts. It's written to apply after `07-wayland-swap-interval`, which edits
-  the same function. Leaf's own 64-bit RetroArch has the same latent bug, so
-  the fix is also being added to retroarch-builds as `sdl-gl-attributes`; when
-  this pak next copies in Leaf's set and it contains that patch, delete this
-  one.
+**This pak's own** go in `patches/retroarch/pak/`, written to apply after Leaf's.
+There are none at the moment.
 
 Five patches change Yabadabadoo itself, in `patches/yabadabadoo/`:
 
